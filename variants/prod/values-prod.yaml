@@ -28,3 +28,13 @@ clusterGroup:
           selfHeal: true
         retry:
           limit: 20
+    p2b-istio-bridge:
+      name: p2b-istio-bridge
+      namespace: multitenant-ingress
+      path: charts/p2b-istio-bridge
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 20

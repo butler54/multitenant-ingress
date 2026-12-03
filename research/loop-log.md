@@ -53,3 +53,28 @@ ubi9/httpd-24 apps (2 replicas, required anti-affinity), NodePort services 30080
 
 **Decision:** P1 gate passed → P2b/P2c bridge architectures are viable. Proceed to P2a
 (Gateway API + UDN negative probe, evidence capture).
+
+## Iteration 3 — P2a: RH Gateway API (OSSM3/Istio) inside tenant-a UDN — **FAIL as predicted**
+
+**Change:** `charts/p2a-gateway-udn`: OSSM3 subscription (stable=3.5.1, GA), istio-system ns,
+IstioCNI + Istio CRs (sail prerequisites — first attempt without ns/IstioCNI stuck at
+ReconcileError), Gateway gw-a + HTTPRoute in tenant-a.
+
+**Evidence captured (all three artifacts):**
+- (a) Gateway `Programmed=True`, HTTPRoute `Accepted=True ResolvedRefs=True` — **false
+  positives**: istiod created the deployment even though the data plane never came up. A
+  status-only check would wrongly conclude this works.
+- (b) Sidecar logs: `dial tcp 172.30.85.142:15012: i/o timeout` — istiod's ClusterIP
+  (default network) unreachable from the gateway pod whose primary network is the UDN
+  (10.200.1.6/24). This is the xDS/CA layer-1 failure, predicted from the
+  `udn-allowed-default-services` allowlist.
+- (c) Envoy `localhost:15000/clusters` → **0** app-a entries (envoy admin not even up);
+  standard EndpointSlice for app-a carries 10.128.0.104 (default-network IP, unreachable
+  from the UDN) — the layer-2 endpoints failure, masked by layer 1.
+- Side finding: the dead gateway still provisioned a real AWS NLB (gw-a-istio service) —
+  cost/noise consideration for teardown.
+
+**Verdict:** the hypothesized architecture (RH-supported Gateway API data plane inside a
+primary-UDN tenant) does not work on OCP 5.0.1. Documented blocker with citable evidence.
+Proceed to P2b (default-network gateway + NodePort bridge).
+

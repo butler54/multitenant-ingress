@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gw
+---
+# Selector-less Service: endpoints are ours (all 5 node IPs at tenant-a's NodePort 30080).
+# The slice port IS the serving port (targetPort is inert without a selector).
+apiVersion: v1
+kind: Service
+metadata:
+  name: bridge-a
+  namespace: gw
+spec:
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: bridge-a-1
+  namespace: gw
+  labels:
+    kubernetes.io/service-name: bridge-a
+    endpointslice.kubernetes.io/managed-by: multitenant-ingress
+addressType: IPv4
+ports:
+- name: http
+  port: 30080
+  protocol: TCP
+endpoints:
+- addresses: ["10.0.10.158"]
+  conditions: {ready: true, serving: true, terminating: false}
+  nodeName: ip-10-0-10-158.us-east-2.compute.internal
+  zone: us-east-2c
+- addresses: ["10.0.22.236"]
+  conditions: {ready: true, serving: true, terminating: false}
+  nodeName: ip-10-0-22-236.us-east-2.compute.internal
+  zone: us-east-2b
+- addresses: ["10.0.44.80"]
+  conditions: {ready: true, serving: true, terminating: false}
+  nodeName: ip-10-0-44-80.us-east-2.compute.internal
+  zone: us-east-2a
+- addresses: ["10.0.49.95"]
+  conditions: {ready: true, serving: true, terminating: false}
+  nodeName: ip-10-0-49-95.us-east-2.compute.internal
+  zone: us-east-2b
+- addresses: ["10.0.83.66"]
+  conditions: {ready: true, serving: true, terminating: false}
+  nodeName: ip-10-0-83-66.us-east-2.compute.internal
+  zone: us-east-2c

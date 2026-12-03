@@ -1,0 +1,4 @@
+apiVersion: v2
+name: p2b-istio-bridge
+description: P2b probe — default-network Istio Gateway bridged to a primary-UDN tenant via selector-less Service + NodePort EndpointSlice
+version: 0.1.0

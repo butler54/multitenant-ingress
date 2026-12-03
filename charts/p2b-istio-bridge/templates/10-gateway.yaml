@@ -1,0 +1,24 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: gw
+  namespace: gw
+spec:
+  gatewayClassName: istio
+  listeners:
+  - name: http
+    port: 80
+    protocol: HTTP
+    allowedRoutes:
+      namespaces: {from: Same}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app-a
+  namespace: gw
+spec:
+  parentRefs: [{name: gw}]
+  hostnames: ["app-a.example.com"]
+  rules:
+  - backendRefs: [{name: bridge-a, port: 80}]
