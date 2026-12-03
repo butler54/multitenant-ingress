@@ -1,0 +1,324 @@
+# ---------------------------------------------------------------------------------------------
+# udn-endpointslice-sync
+#
+# Why it is needed: on a primary UDN, the standard EndpointSlices of a Service list the pods'
+# default-network IPs, which a proxy running inside the UDN cannot reach. OVN-Kubernetes also
+# writes "mirrored" EndpointSlices (label k8s.ovn.org/service-name) with the pods' UDN IPs, but
+# ingress controllers don't read those. This small controller copies the mirrored slices into
+# standard EndpointSlices of a selector-less "shadow" Service (see 40-shadow-service-ingress.yaml),
+# so HAProxy sends traffic straight to the pods' UDN IPs.
+#
+# Namespace-scoped only (Role, not ClusterRole). Python standard library, UBI image, 1 replica.
+# ---------------------------------------------------------------------------------------------
+apiVersion: v1
+data:
+  sync.py: |
+    #!/usr/bin/env python3
+    """udn-endpointslice-sync
+
+    Copies OVN-Kubernetes *mirrored* EndpointSlices (which carry the pods' primary-UDN IPs and are labelled
+    k8s.ovn.org/service-name) into *standard-labelled* EndpointSlices (kubernetes.io/service-name) of a
+    selector-less "shadow" Service. Standard Gateway API / Ingress controllers running inside the UDN
+    (e.g. Envoy Gateway with routingType: Endpoint) can then route per pod using the UDN IPs.
+
+    Opt-in:   a selector-less Service in this namespace annotated
+                  udn-sync.ocp-udn-test.io/source-service: <name of the real Service>
+              whose port names match the real Service's port names.
+    Result:   EndpointSlices "<shadow>-from-<mirror-slice>" labelled
+                  kubernetes.io/service-name=<shadow>
+                  endpointslice.kubernetes.io/managed-by=udn-endpointslice-sync
+              owned by the shadow Service (garbage-collected with it). Endpoints (addresses, ready/serving/
+              terminating conditions, nodeName, targetRef, zone) are copied verbatim, so OVN's KubeVirt
+              live-migration handling in the mirror controller is inherited.
+
+    Event-driven (watches on Services and mirrored EndpointSlices) plus a periodic full resync.
+    Standard library only; talks to the API server with the pod's ServiceAccount token. Single replica
+    (no leader election).
+    """
+    import json, logging, os, queue, ssl, threading, time, urllib.error, urllib.parse, urllib.request
+
+    API = "https://kubernetes.default.svc"
+    SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
+    NS = os.environ.get("WATCH_NAMESPACE") or open(f"{SA_DIR}/namespace").read().strip()
+    CTX = ssl.create_default_context(cafile=f"{SA_DIR}/ca.crt")
+    ANN_SOURCE = "udn-sync.ocp-udn-test.io/source-service"
+    MANAGER = "udn-endpointslice-sync"
+    MIRROR_LABEL = "k8s.ovn.org/service-name"
+    STD_LABEL = "kubernetes.io/service-name"
+    MANAGED_BY = "endpointslice.kubernetes.io/managed-by"
+    RESYNC_SECONDS = int(os.environ.get("RESYNC_SECONDS", "60"))
+    EPS_PATH = f"/apis/discovery.k8s.io/v1/namespaces/{NS}/endpointslices"
+    SVC_PATH = f"/api/v1/namespaces/{NS}/services"
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s.%(msecs)03d %(levelname)s %(message)s",
+                        datefmt="%Y-%m-%dT%H:%M:%S")
+    log = logging.getLogger(MANAGER)
+
+
+    class Gone(Exception):
+        """watch resourceVersion too old (HTTP 410) -> relist"""
+
+
+    def api(method, path, body=None, ctype="application/json", stream=False, timeout=30):
+        data = json.dumps(body).encode() if body is not None else None
+        r = urllib.request.Request(API + path, data=data, method=method)
+        r.add_header("Authorization", "Bearer " + open(f"{SA_DIR}/token").read().strip())  # token rotates
+        r.add_header("Accept", "application/json")
+        if data is not None:
+            r.add_header("Content-Type", ctype)
+        resp = urllib.request.urlopen(r, context=CTX, timeout=timeout)
+        return resp if stream else json.loads(resp.read() or b"{}")
+
+
+    # ---------------------------------------------------------------- state
+    lock = threading.Lock()
+    shadows = {}   # shadow service name -> service object (annotated, selector-less)
+    mirrors = {}   # mirrored EndpointSlice name -> object
+    work = queue.Queue()
+    pending = set()
+    synced_services = threading.Event()   # initial lists loaded -> safe to reconcile (avoids deleting
+    synced_mirrors = threading.Event()    # shadow slices because the mirror cache is still empty)
+
+
+    def enqueue(name):
+        with lock:
+            if name in pending:
+                return
+            pending.add(name)
+        work.put(name)
+
+
+    def shadows_for_source(src):
+        with lock:
+            return [n for n, s in shadows.items() if s["metadata"]["annotations"].get(ANN_SOURCE) == src]
+
+
+    # ---------------------------------------------------------------- event handlers
+    def is_shadow(svc):
+        ann = svc["metadata"].get("annotations") or {}
+        return ANN_SOURCE in ann and not svc["spec"].get("selector")
+
+
+    def on_service(evtype, svc):
+        name = svc["metadata"]["name"]
+        if evtype == "DELETED" or not is_shadow(svc):
+            with lock:
+                existed = shadows.pop(name, None)
+            if existed:
+                log.info("shadow service %s removed/opted out (slices are garbage-collected via ownerReference)", name)
+            return
+        with lock:
+            shadows[name] = svc
+        enqueue(name)
+
+
+    def on_services_list(items):
+        with lock:
+            shadows.clear()
+            shadows.update({s["metadata"]["name"]: s for s in items if is_shadow(s)})
+            names = list(shadows)
+        log.info("listed services: %d shadow service(s): %s", len(names), names)
+        synced_services.set()
+        for n in names:
+            enqueue(n)
+
+
+    def on_mirror(evtype, eps):
+        name = eps["metadata"]["name"]
+        src = eps["metadata"]["labels"].get(MIRROR_LABEL)
+        with lock:
+            if evtype == "DELETED":
+                mirrors.pop(name, None)
+            else:
+                mirrors[name] = eps
+        for shadow in shadows_for_source(src):
+            enqueue(shadow)
+
+
+    def on_mirrors_list(items):
+        with lock:
+            mirrors.clear()
+            mirrors.update({e["metadata"]["name"]: e for e in items})
+            srcs = {e["metadata"]["labels"].get(MIRROR_LABEL) for e in items}
+        log.info("listed mirrored EndpointSlices: %d", len(items))
+        synced_mirrors.set()
+        for src in srcs:
+            for shadow in shadows_for_source(src):
+                enqueue(shadow)
+
+
+    # ---------------------------------------------------------------- watch loop
+    def watch_forever(path, selector, on_list, on_event, what):
+        sel = f"labelSelector={urllib.parse.quote(selector)}" if selector else ""
+        while True:
+            try:
+                lst = api("GET", f"{path}?{sel}")
+                on_list(lst.get("items") or [])
+                rv = lst["metadata"]["resourceVersion"]
+                while True:
+                    q = f"watch=1&allowWatchBookmarks=true&timeoutSeconds=300&resourceVersion={rv}" + (f"&{sel}" if sel else "")
+                    with api("GET", f"{path}?{q}", stream=True, timeout=330) as resp:
+                        for line in resp:
+                            ev = json.loads(line)
+                            t, obj = ev["type"], ev["object"]
+                            if t == "ERROR":
+                                if obj.get("code") == 410:
+                                    raise Gone()
+                                raise RuntimeError(f"watch error: {obj}")
+                            rv = obj["metadata"]["resourceVersion"]
+                            if t != "BOOKMARK":
+                                on_event(t, obj)
+            except Gone:
+                log.info("%s watch expired (410), relisting", what)
+            except Exception as e:  # network blips, apiserver restarts, timeouts
+                log.warning("%s watch error: %s; retrying in 2s", what, e)
+                time.sleep(2)
+
+
+    # ---------------------------------------------------------------- reconcile
+    def desired_slices(shadow_name, svc):
+        src = svc["metadata"]["annotations"][ANN_SOURCE]
+        with lock:
+            srcs = [m for m in mirrors.values() if m["metadata"]["labels"].get(MIRROR_LABEL) == src]
+        out = {}
+        for m in srcs:
+            mname = m["metadata"]["name"]
+            name = f"{shadow_name}-from-{mname}"[:253]
+            out[name] = {
+                "apiVersion": "discovery.k8s.io/v1",
+                "kind": "EndpointSlice",
+                "metadata": {
+                    "name": name,
+                    "namespace": NS,
+                    "labels": {STD_LABEL: shadow_name, MANAGED_BY: MANAGER},
+                    "annotations": {
+                        "udn-sync.ocp-udn-test.io/source-service": src,
+                        "udn-sync.ocp-udn-test.io/source-endpointslice": mname,
+                        "udn-sync.ocp-udn-test.io/source-resource-version": m["metadata"]["resourceVersion"],
+                        "udn-sync.ocp-udn-test.io/network": (m["metadata"].get("annotations") or {}).get(
+                            "k8s.ovn.org/endpointslice-network", ""),
+                    },
+                    "ownerReferences": [{"apiVersion": "v1", "kind": "Service", "name": shadow_name,
+                                         "uid": svc["metadata"]["uid"], "controller": True}],
+                },
+                "addressType": m.get("addressType", "IPv4"),
+                "ports": m.get("ports") or [],
+                "endpoints": m.get("endpoints") or [],
+            }
+        return out
+
+
+    def summary(eps):
+        parts = []
+        for e in eps.get("endpoints") or []:
+            c = e.get("conditions") or {}
+            flags = "".join(f for f, k in (("R", "ready"), ("S", "serving"), ("T", "terminating")) if c.get(k))
+            parts.append(f"{e['addresses'][0]}[{flags or '-'}]")
+        return " ".join(parts) or "(no endpoints)"
+
+
+    def reconcile(shadow_name):
+        with lock:
+            svc = shadows.get(shadow_name)
+        if not svc:
+            return
+        want = desired_slices(shadow_name, svc)
+        for name, body in want.items():
+            api("PATCH", f"{EPS_PATH}/{name}?fieldManager={MANAGER}&force=true", body,
+                ctype="application/apply-patch+yaml")
+            log.info("applied %s -> %s", name, summary(body))
+        sel = urllib.parse.quote(f"{STD_LABEL}={shadow_name},{MANAGED_BY}={MANAGER}")
+        for eps in api("GET", f"{EPS_PATH}?labelSelector={sel}").get("items") or []:
+            n = eps["metadata"]["name"]
+            if n not in want:
+                api("DELETE", f"{EPS_PATH}/{n}")
+                log.info("deleted stale %s", n)
+
+
+    def worker():
+        synced_services.wait(); synced_mirrors.wait()
+        log.info("caches synced, reconciling")
+        while True:
+            name = work.get()
+            with lock:
+                pending.discard(name)
+            try:
+                reconcile(name)
+            except urllib.error.HTTPError as e:
+                log.error("reconcile %s failed: HTTP %s %s; requeue", name, e.code, e.read()[:300])
+                time.sleep(1); enqueue(name)
+            except Exception as e:
+                log.error("reconcile %s failed: %s; requeue", name, e)
+                time.sleep(1); enqueue(name)
+
+
+    def resync():
+        while True:
+            time.sleep(RESYNC_SECONDS)
+            with lock:
+                names = list(shadows)
+            for n in names:
+                enqueue(n)
+
+
+    if __name__ == "__main__":
+        log.info("starting in namespace %s (resync %ss)", NS, RESYNC_SECONDS)
+        threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(target=resync, daemon=True).start()
+        threading.Thread(target=watch_forever, daemon=True,
+                         args=(EPS_PATH, MIRROR_LABEL, on_mirrors_list, on_mirror, "mirrored EndpointSlice")).start()
+        watch_forever(SVC_PATH, None, on_services_list, on_service, "service")
+kind: ConfigMap
+metadata:
+  name: udn-endpointslice-sync
+  namespace: __NAMESPACE__
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: udn-endpointslice-sync, namespace: __NAMESPACE__}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: udn-endpointslice-sync, namespace: __NAMESPACE__}
+rules:
+- apiGroups: [""]
+  resources: [services]
+  verbs: [get, list, watch]
+- apiGroups: [discovery.k8s.io]
+  resources: [endpointslices]
+  verbs: [get, list, watch, create, patch, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: udn-endpointslice-sync, namespace: __NAMESPACE__}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: udn-endpointslice-sync}
+subjects: [{kind: ServiceAccount, name: udn-endpointslice-sync, namespace: __NAMESPACE__}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: udn-endpointslice-sync, namespace: __NAMESPACE__}
+spec:
+  replicas: 1                       # single writer, no leader election
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: udn-endpointslice-sync}}
+  template:
+    metadata: {labels: {app: udn-endpointslice-sync}}
+    spec:
+      serviceAccountName: udn-endpointslice-sync
+      containers:
+      - name: sync
+        image: __UBI_PYTHON_IMAGE__
+        command: ["python3", "-u", "/app/sync.py"]
+        env:
+        - {name: RESYNC_SECONDS, value: "60"}
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+          runAsNonRoot: true
+          seccompProfile: {type: RuntimeDefault}
+        volumeMounts: [{name: app, mountPath: /app}]
+      volumes:
+      - {name: app, configMap: {name: udn-endpointslice-sync}}

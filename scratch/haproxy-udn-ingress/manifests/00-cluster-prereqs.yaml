@@ -1,0 +1,76 @@
+# ---------------------------------------------------------------------------------------------
+# Cluster-scoped and permission objects. Apply as cluster-admin.
+#   - ServiceAccount for the HAProxy Ingress controller
+#   - RoleBinding: lets ONLY that ServiceAccount use the built-in "nonroot-v2" SCC. The HAProxy
+#     image needs the fixed UID 1000 (it writes /etc/haproxy) and does not support OpenShift's
+#     random UIDs. Still non-root, no privilege escalation, all capabilities dropped except
+#     NET_BIND_SERVICE, seccomp RuntimeDefault.
+#   - ClusterRole/ClusterRoleBinding for the controller (from the upstream Helm chart 1.58.0).
+#     The controller only acts on its own namespace (--namespace-whitelist), but it reads some
+#     cluster-scoped objects (IngressClasses, nodes, CRDs).
+#   - IngressClass "haproxy-__NAMESPACE__", unique per tenant namespace.
+# ---------------------------------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: haproxy-ingress
+  namespace: __NAMESPACE__
+  labels: {app.kubernetes.io/name: haproxy-ingress}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: haproxy-ingress-scc-nonroot-v2
+  namespace: __NAMESPACE__
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "system:openshift:scc:nonroot-v2"}
+subjects: [{kind: ServiceAccount, name: haproxy-ingress, namespace: __NAMESPACE__}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: haproxy-ingress-__NAMESPACE__
+  labels: {app.kubernetes.io/name: haproxy-ingress}
+rules:
+- apiGroups: [""]
+  resources: [configmaps, endpoints, nodes, pods, services, namespaces, events, serviceaccounts]
+  verbs: [get, list, watch]
+- apiGroups: ["extensions", "networking.k8s.io"]
+  resources: [ingresses, ingresses/status, ingressclasses]
+  verbs: [get, list, watch]
+- apiGroups: ["extensions", "networking.k8s.io"]
+  resources: [ingresses/status]
+  verbs: [update]
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [get, list, watch, create, patch, update]
+- apiGroups: [discovery.k8s.io]
+  resources: [endpointslices]
+  verbs: [get, list, watch]
+- apiGroups: [core.haproxy.org]
+  resources: ["*"]
+  verbs: [get, list, watch, update]
+- apiGroups: [ingress.v1.haproxy.org, ingress.v1.haproxy.com, ingress.v3.haproxy.org, ingress.v3.haproxy.com]
+  resources: ["*"]
+  verbs: [get, list, watch, update]
+- apiGroups: [apiextensions.k8s.io]          # read-only: the controller only watches whether HAProxy CRDs exist
+  resources: [customresourcedefinitions]
+  verbs: [get, list, watch]
+- apiGroups: [apps]
+  resources: [replicasets, deployments, daemonsets]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: haproxy-ingress-__NAMESPACE__
+  labels: {app.kubernetes.io/name: haproxy-ingress}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: haproxy-ingress-__NAMESPACE__}
+subjects: [{kind: ServiceAccount, name: haproxy-ingress, namespace: __NAMESPACE__}]
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: haproxy-__NAMESPACE__
+  labels: {app.kubernetes.io/name: haproxy-ingress}
+spec:
+  controller: haproxy.org/ingress-controller/haproxy-__NAMESPACE__

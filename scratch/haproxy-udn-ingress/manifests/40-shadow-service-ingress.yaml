@@ -1,0 +1,32 @@
+# ---------------------------------------------------------------------------------------------
+# 1. Shadow Service: no selector. The annotation tells udn-endpointslice-sync which real Service
+#    to copy from. Port NAMES must match the real Service's port names ("http").
+# 2. Ingress: routes host __APP_HOST__ to the shadow Service, so HAProxy load-balances
+#    directly across the pods' UDN IPs.
+#    ingressClassName is REQUIRED: without it, OpenShift's ingress-to-route controller turns the
+#    Ingress into an OpenShift Route, and the default router can't reach primary-UDN pods.
+# ---------------------------------------------------------------------------------------------
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-app-pods
+  namespace: __NAMESPACE__
+  annotations:
+    udn-sync.ocp-udn-test.io/source-service: demo-app
+spec:
+  ports: [{name: http, port: 80, targetPort: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: demo-app
+  namespace: __NAMESPACE__
+spec:
+  ingressClassName: haproxy-__NAMESPACE__
+  rules:
+  - host: __APP_HOST__
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend: {service: {name: demo-app-pods, port: {name: http}}}
