@@ -1,0 +1,4 @@
+apiVersion: v2
+name: p5-rhcl-openshift-gw
+description: P5 probe — RHCL policies on the OpenShift built-in Gateway API (openshift-default class) + P2b bridge to tenant-a UDN
+version: 0.1.0

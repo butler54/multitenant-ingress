@@ -67,3 +67,13 @@ clusterGroup:
           selfHeal: true
         retry:
           limit: 20
+    p5-rhcl-openshift-gw:
+      name: p5-rhcl-openshift-gw
+      namespace: multitenant-ingress
+      path: charts/p5-rhcl-openshift-gw
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 20

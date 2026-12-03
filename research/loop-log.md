@@ -107,4 +107,49 @@ only a simpler-moving-parts alternative at the cost of Gateway API + RHCL policy
 Choosing between them is now a product decision, not a technical unknown. Next: P2d
 (RHCL 1.5 + Envoy Gateway policy data plane ladder).
 
+## Iterations 5–9 — P2d-i: RHCL 1.5 + upstream Envoy Gateway — **NEGATIVE: RHCL does not enforce on EG**
+
+**Change:** rhcl-operator 1.5 subscription (kuadrant-system, AllNamespaces OG), Kuadrant CR
+(Ready), vendored EG v1.5.0 chart at `charts/eg`, `p2d-eg` app (GatewayClass eg, demo app,
+Gateway, HTTPRoute, AuthPolicy + RateLimitPolicy with API key).
+
+**Install battles (each a recorded finding):**
+1. docker.io returns 401 to ArgoCD's anonymous OCI chart HEAD → vendored the chart into the
+   repo (path-based app). Chart resolution is now fully GitOps-native.
+2. EG certgen job + controller pin uid/gid 65532 → violates restricted-v2 SCC. Fixed in
+   vendored values (certgen, controller). A stuck hook operation then blocked auto-sync —
+   unblocked via `argocd app terminate-op`.
+3. EG chart's bundled gateway-api CRDs conflict with platform-managed v1.5.1 CRDs
+   (patch forbidden by `openshift-ingress-operator-gatewayapi-crd-admission` ValidatingAdmission
+   Policy) → removed `crds/gatewayapi-crds.yaml` from the vendored chart.
+4. `envoyproxies` CRD is >256KB → ArgoCD client-side apply exceeds the annotation size limit
+   → enabled `ServerSideApply=true` sync option on the eg app.
+5. EnvoyProxy CR requires `spec.provider.type: Kubernetes`; controller-generated envoy pods
+   pin uid 65532 (not chart-fixable) → EnvoyProxy `eg-openshift` with valid namespace-range
+   uids + GatewayClass parametersRef.
+6. Also: EG deploys proxy infra in `envoy-gateway-system` (not the gateway namespace) —
+   relevant for P2d-ii planning.
+
+**Data plane result: WORKS.** Gateway Programmed=True, envoy proxy pod Running, external L7
+via NLB with Host: demo.example.com → 200 "demo".
+
+**Policy result: INERT — and conclusively structural.** No 401 without key, no 429 on burst.
+AuthPolicy status: Accepted=True but Enforced=False, "waiting for components to sync:
+[EnvoyPatchPolicy (demo/eg) EnvoyExtensionPolicy (demo/eg)]". The running RHCL operator build
+contains ONLY Istio-side reconcilers (IstioExtensionReconciler,
+AuthorinoIstioIntegrationReconciler, LimitadorIstioIntegrationReconciler — log census) and
+`ISTIO_GATEWAY_CONTROLLER_NAMES=openshift.io/gateway-controller/v1`. The EG-type component
+names in the status are inherited, unpowered code paths from the Kuadrant source.
+
+**Verdict:** RHCL 1.5 cannot enforce policies on Envoy Gateway — not a config issue, the
+reconciler is absent from the product build. Matches Red Hat's documented position (OSSM/Istio
+as the only provider). P2d-iii (upstream Kuadrant 1.6 + EG) remains available as a documented
+mechanical comparison if loop budget allows.
+
+**Decision:** pivot the policy layer to the fully-supported path: RHCL + the OpenShift
+built-in Gateway API (`openshift-default` GatewayClass, controllerName
+`openshift.io/gateway-controller/v1` — exactly what RHCL is pinned to) + the proven P2b
+bridge. This tests the complete RH-supported stack end-to-end.
+
+
 

@@ -1,0 +1,8 @@
+# Initializes OpenShift's built-in Gateway API controller (Ingress Operator-managed
+# istiod-openshift-gateway). This is the controllerName RHCL 1.5 is pinned to.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: openshift-default
+spec:
+  controllerName: openshift.io/gateway-controller/v1
