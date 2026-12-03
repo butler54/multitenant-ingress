@@ -1,0 +1,23 @@
+# Classic Endpoints object: istiod (and the HAProxy router in P2c) ingest Endpoints;
+# the EndpointSlice alone was not picked up by istio's service registry.
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: bridge-a
+  namespace: gw
+subsets:
+- addresses:
+  - ip: 10.0.10.158
+    nodeName: ip-10-0-10-158.us-east-2.compute.internal
+  - ip: 10.0.22.236
+    nodeName: ip-10-0-22-236.us-east-2.compute.internal
+  - ip: 10.0.44.80
+    nodeName: ip-10-0-44-80.us-east-2.compute.internal
+  - ip: 10.0.49.95
+    nodeName: ip-10-0-49-95.us-east-2.compute.internal
+  - ip: 10.0.83.66
+    nodeName: ip-10-0-83-66.us-east-2.compute.internal
+  ports:
+  - name: http
+    port: 30080
+    protocol: TCP
