@@ -1,6 +1,13 @@
 global:
   pattern: multitenant-ingress
   singleArgoCD: true
+  options:
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+      retry:
+        limit: 20
   secretLoader:
     disabled: true
 main:
