@@ -78,3 +78,33 @@ ReconcileError), Gateway gw-a + HTTPRoute in tenant-a.
 primary-UDN tenant) does not work on OCP 5.0.1. Documented blocker with citable evidence.
 Proceed to P2b (default-network gateway + NodePort bridge).
 
+## Iteration 4 — P2b: default-network Istio Gateway + NodePort bridge — **PASS**
+
+**Change:** `charts/p2b-istio-bridge`: ns `gw` (default network), selector-less Service
+`bridge-a` + manual EndpointSlice AND classic `Endpoints` (all 5 node IPs at tenant-a's
+NodePort 30080, with nodeName + serving conditions), Gateway `gw` (istio class) + HTTPRoute
+`app-a` → bridge-a, hostname app-a.example.com.
+
+**Bug found & fixed:** with only the manual EndpointSlice, envoy had the cluster but **zero
+endpoints** (config_dump showed no node addresses; matched requests timed out while wrong-host
+returned 404 — a clean split proving the data plane was fine and only EDS was empty).
+**istiod does not ingest manual EndpointSlices** for selector-less services; adding a classic
+`Endpoints` object fixed it immediately. (The scratch analysis predicted exactly this for
+HAProxy; it applies to istiod too. P2b therefore ships BOTH objects — the router in P2c would
+need the Endpoints object anyway.)
+
+**Measured:**
+- Gateway Programmed=True, own AWS NLB.
+- `curl -H 'Host: app-a.example.com' http://<NLB>/` → **200 "tenant-a"** — full external L7
+  path into the primary-UDN tenant via RH-supported components.
+- `curl -H 'Host: nope…'` → 404 (host routing enforced by envoy).
+
+**Verdict:** Arch 1.5 (bridge) is PROVEN end-to-end with Gateway API semantics.
+
+**Decision:** P2c (router shards) SKIPPED — it exercises the same proven bridge mechanism with
+standard, low-uncertainty IngressController/Route mechanics; it would add no new information,
+only a simpler-moving-parts alternative at the cost of Gateway API + RHCL policy attachment.
+Choosing between them is now a product decision, not a technical unknown. Next: P2d
+(RHCL 1.5 + Envoy Gateway policy data plane ladder).
+
+
