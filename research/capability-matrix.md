@@ -83,3 +83,31 @@ data plane into the UDN (P2a, P2d-ii) fails at row 8 first.
 Notes on sourcing method: `docs.redhat.com` returns HTTP 403 from this network, so S4/S5/S17
 were read through search-engine result text; S15 is the OKD mirror of the same OCP page and
 carries the identical UDN sentence, which is why it is cited alongside S4.
+
+## Addendum (2026-12-03, post-review findings)
+
+- **RHCL 1.5.0 is built from `kuadrant-operator` v1.6.0** [S20]. This resolves the open
+  compatibility question for P2d: the Envoy Gateway provider machinery inside RHCL 1.5 is at
+  1.6 maturity (upstream EG support is ingress-only; egress is Istio-only).
+- The RHCL 1.5 install documentation presents install paths **with and without OpenShift
+  Service Mesh**; the without-SM path does not require the Service Mesh operator
+  (user-observed on the install page; disconnected-install variant confirms the OpenShift
+  `istio` controller can be the provider without OSSM). The Kuadrant CR blocks `Ready` until
+  a Gateway API provider exists — its own error text names *"(istio / envoy gateway)"* [S21].
+- RHCL 1.5 field-tested gotchas to pre-empt in P2d [S20]:
+  - Authorino TLS service-ca annotation is stripped when the Authorino operator adopts the
+    Service (CONNLINK-1976) — re-annotate after Authorino is running.
+  - `kuadrant-operator` CSV memory limit (500Mi) runs close to OOM under Wasm reconcile load
+    (CONNLINK-1878) — raise via Subscription `spec.config.resources`.
+  - `Kuadrant` is a singleton; a second CR is silently ignored (CONNLINK-1713/1886).
+  - On OpenShift 5 only the `stable-1.5` channel is published.
+- Pattern install findings (Phase 1, this cluster): the patterns-operator (go-git) **cannot
+  clone SHA-256 object-format repositories** ("pkt-line 3: no space after hash"). The pattern
+  repo was recreated in sha1 format (history preserved via fast-export/import; original
+  archived as `butler54/multitenant-ingress-sha256-archive`). Constraint for this project:
+  the deploy repo must remain sha1.
+
+| Ref | Source |
+| --- | --- |
+| S20 | https://rh-aiservices-bu.github.io/rhoai-maas-guide/modules/main/14-rhcl-15.html (RHCL 1.5.0 field notes; states RHCL 1.5.0 is built from kuadrant-operator v1.6.0) |
+| S21 | https://rh-aiservices-bu.github.io/rhoai-maas-guide/modules/main/02-platform-config.html (Kuadrant MissingDependency error text; OpenShift built-in GatewayClass flow) |
