@@ -8,6 +8,7 @@ metadata:
   namespace: envoy-gateway-system
 spec:
   provider:
+    type: Kubernetes
     kubernetes:
       envoyDeployment:
         container:
