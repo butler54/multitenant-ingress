@@ -20,12 +20,7 @@ clusterGroup:
     eg:
       name: eg
       namespace: envoy-gateway-system
-      repoURL: oci://docker.io/envoyproxy
-      chart: gateway-helm
-      chartVersion: v1.5.0
-      overrides:
-      - name: extensionApis.enableEnvoyPatchPolicy
-        value: "true"
+      path: charts/eg
       syncPolicy:
         automated:
           prune: true
