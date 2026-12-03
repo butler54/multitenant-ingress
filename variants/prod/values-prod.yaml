@@ -2,12 +2,36 @@ clusterGroup:
   name: prod
   namespaces:
     multitenant-ingress:
+    kuadrant-system:
+      operatorGroup: true
+      targetNamespaces: []
+    envoy-gateway-system:
+    demo:
   subscriptions:
     ossm3:
       name: servicemeshoperator3
       namespace: openshift-operators
       channel: stable
+    rhcl:
+      name: rhcl-operator
+      namespace: kuadrant-system
+      channel: stable-1.5
   applications:
+    eg:
+      name: eg
+      namespace: envoy-gateway-system
+      repoURL: oci://docker.io/envoyproxy
+      chart: gateway-helm
+      chartVersion: v1.5.0
+      overrides:
+      - name: extensionApis.enableEnvoyPatchPolicy
+        value: "true"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 20
     p1-udn-basics:
       name: p1-udn-basics
       namespace: multitenant-ingress
@@ -32,6 +56,16 @@ clusterGroup:
       name: p2b-istio-bridge
       namespace: multitenant-ingress
       path: charts/p2b-istio-bridge
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 20
+    p2d-eg:
+      name: p2d-eg
+      namespace: multitenant-ingress
+      path: charts/p2d-eg
       syncPolicy:
         automated:
           prune: true

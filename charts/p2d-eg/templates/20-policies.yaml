@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-key-1
+  namespace: demo
+  labels:
+    group: friends
+    authorino.kuadrant.io/managed-by: authorino
+stringData:
+  api_key: ndyBzreUzF4zqDQsqSPMHkRhriEOtcRx
+type: Opaque
+---
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: api-key
+  namespace: demo
+spec:
+  targetRef: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: demo}
+  rules:
+    authentication:
+      friends:
+        apiKey:
+          selector: {matchLabels: {group: friends}}
+          credentials:
+            authorizationHeader: {prefix: APIKEY}
+---
+apiVersion: kuadrant.io/v1
+kind: RateLimitPolicy
+metadata:
+  name: five-per-ten
+  namespace: demo
+spec:
+  targetRef: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: demo}
+  limits:
+    low:
+      rates: [{limit: 5, window: 10s}]
+      counters: [{expression: request.path}]

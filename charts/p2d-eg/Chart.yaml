@@ -1,0 +1,4 @@
+apiVersion: v2
+name: p2d-eg
+description: P2d-i probe — RHCL 1.5 policies enforced on an upstream Envoy Gateway data plane (default network)
+version: 0.1.0
