@@ -2,6 +2,11 @@ clusterGroup:
   name: prod
   namespaces:
     multitenant-ingress:
+  subscriptions:
+    ossm3:
+      name: servicemeshoperator3
+      namespace: openshift-operators
+      channel: stable
   applications:
     p1-udn-basics:
       name: p1-udn-basics

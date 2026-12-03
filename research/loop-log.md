@@ -1,0 +1,55 @@
+# Loop log — multitenant-ingress
+
+Format: one entry per loop iteration. Commit → push → sync → measure → decision.
+
+## Iteration 1 — baseline skeleton (Phase 1)
+
+**Change:** trim skeleton secret-management placeholders (vault, external-secrets, eso) from
+`variants/prod/values-prod.yaml`; disable secretLoader (no secrets); fix `.envrc` tab (local only).
+
+**Blockers found & fixed:**
+- **Pattern repo was SHA-256 object format** — patterns-operator (go-git) cannot clone sha256
+  repos ("pkt-line 3: no space after hash"). Fixed by converting history to sha1 via
+  fast-export/import, archiving the old GitHub repo as
+  `butler54/multitenant-ingress-sha256-archive`, recreating `butler54/multitenant-ingress`
+  (public, sha1) and re-pushing. Constraint recorded: **deploy repo must stay sha1**.
+- **`global.options.syncPolicy` must be a string** per clustergroup chart schema (the chart
+  comment claiming object support is wrong — object → ComparisonError "got object, want
+  string"). Per-application `syncPolicy` objects ARE schema-valid. Root app's prune+selfHeal
+  patched directly on the Application (patterns-operator renders the root app, not the chart).
+- Default clustergroup sync policy has no prune — removed sub-apps linger unless deleted or
+  prune is enabled.
+
+**Result:** root app `multitenant-ingress-prod` **Synced/Healthy**, single app, namespaces clean.
+ArgoCD pulls the repo over public HTTPS — no credentials needed (§7.3 of plan answered).
+
+## Iteration 2 — P1: UDN basics (Phase 2, probe P1)
+
+**Change:** `charts/p1-udn-basics` (path-based clustergroup app): tenant-a/tenant-b namespaces
+(primary-UDN label at creation), primary L3 UDNs (10.200.0.0/16, 10.201.0.0/16, hostSubnet 24),
+ubi9/httpd-24 apps (2 replicas, required anti-affinity), NodePort services 30080/30081
+(ETP=Cluster), tools pods.
+
+**Bugs found & fixed:**
+- ubi9/httpd-24 has an empty docroot → `/` returns 403 → readiness never passes. Fixed with a
+  per-tenant ConfigMap index.html (also gives identifiable content for later L7 demos).
+- Transient OVN race at first deploy: "invalid primary network state" events when pods schedule
+  before the UDN is reconciled — self-resolves (interface added with correct UDN IP). No action;
+  noted as expected on fresh UDN namespaces.
+
+**Measured (P1 gates) — ALL PASS:**
+- UDN conditions: `NetworkCreated=True` (NAD created), `NetworkAllocationSucceeded=True`
+  (allocation succeeded for all synced nodes). Note: condition types are `NetworkCreated` /
+  `NetworkAllocationSucceeded`, not `NetworkReady` (probes.md P1.2 wording).
+- P1.4 primary UDN IPs: app-a 10.200.1.4/24 + 10.200.2.4/24 (per-node /24s ✓); app-b
+  10.201.0.4/24 + 10.201.4.3/24 ✓.
+- **Mirrored EndpointSlices confirmed:** `app-a-96nps` (`k8s.ovn.org/service-name=app-a`)
+  carries UDN IPs; standard slice `app-a-vvp4q` carries default-network IPs.
+- G1 in-UDN ClusterIP: **200 OK** (content "tenant-a").
+- G2 cross-tenant ClusterIP: **connect timeout** (dropped, no RST) — isolation confirmed.
+- G3 UDN pod → NodePort 30080 on node with NO local app pod (10.0.83.66): **200 OK** —
+  the NodePort→UDN DNAT-across-nodes bridge gate is **PROVEN**.
+- G4 default-network pod → NodePort 30080/30081: **200 OK** both tenants.
+
+**Decision:** P1 gate passed → P2b/P2c bridge architectures are viable. Proceed to P2a
+(Gateway API + UDN negative probe, evidence capture).
