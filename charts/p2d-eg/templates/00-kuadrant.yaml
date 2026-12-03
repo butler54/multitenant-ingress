@@ -1,3 +1,24 @@
+# OpenShift adaptation: EG's default envoy pods pin uid/gid 65532, which violates
+# restricted-v2 SCC (namespace range 1000840000-1000849999). This EnvoyProxy override
+# assigns valid ids; the GatewayClass references it below.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: eg-openshift
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    kubernetes:
+      envoyDeployment:
+        container:
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            runAsUser: 1000840000
+            runAsGroup: 1000840000
+---
 apiVersion: kuadrant.io/v1beta1
 kind: Kuadrant
 metadata:
@@ -11,3 +32,8 @@ metadata:
   name: eg
 spec:
   controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: eg-openshift
+    namespace: envoy-gateway-system
