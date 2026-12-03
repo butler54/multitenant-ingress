@@ -151,5 +151,36 @@ built-in Gateway API (`openshift-default` GatewayClass, controllerName
 `openshift.io/gateway-controller/v1` — exactly what RHCL is pinned to) + the proven P2b
 bridge. This tests the complete RH-supported stack end-to-end.
 
+## Iteration 10 — P5: RHCL policies on the OpenShift Gateway API + bridge — **PASS (full stack)**
+
+**Change:** `charts/p5-rhcl-openshift-gw`: GatewayClass `openshift-default` (spins up the
+Ingress-Operator-managed `istiod-openshift-gateway`), Gateway `gw-ocp` in ns gw with 2Gi
+proxy memory override (wasm OOM preemption) via infrastructure.parametersRef, HTTPRoute
+`app-a-ocp` → the P2b `bridge-a`, API-key Secret + AuthPolicy + RateLimitPolicy in gw.
+
+**Findings:**
+- The operator **drops `credentials.authorizationHeader`** from the translated AuthConfig
+  (`credentials: {}`) — the effective default is `Authorization: Bearer <key>`.
+- **Tenancy gotcha:** the operator-generated AuthConfig lives in `kuadrant-system` with
+  `allNamespaces: false`, so Authorino indexes API-key secrets ONLY from kuadrant-system —
+  tenant-namespace secrets are invisible ("credential not found" 401s with a valid key).
+  Fix: `apiKey.allNamespaces: true` on the AuthPolicy (verified: gw-ns secret then works).
+- Converged in one iteration; Gateway Programmed, AuthPolicy Enforced=True.
+
+**Measured (end-to-end through the gateway's own AWS NLB):**
+- No credentials → **401**
+- Valid Bearer key → **200 "tenant-a"** (auth → routing → bridge → primary-UDN tenant pod)
+- Burst ×8 → **200×5 then 429×3** (RateLimitPolicy 5/10s enforced exactly)
+- Wrong key → 401
+
+**Verdict:** the complete Red Hat supported stack is proven:
+`client → NLB → OpenShift Gateway API (openshift-default) → RHCL AuthPolicy/RateLimitPolicy
+(Authorino/Limitador) → bridge Service+Endpoints (nodeIP:NodePort) → tenant-a primary-UDN pods`.
+This satisfies the core objective AND the optional requirement (auth/rate-limiting from shared
+RHCL components) with zero custom code.
+
+**Remaining:** P4 (tenant-b full stack — template what exists), P6 (overlapping-IPv4 tenant-c),
+optional 2d-iii (upstream Kuadrant+EG comparison), Phase 3 outcomes document.
+
 
 
