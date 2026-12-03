@@ -1,0 +1,40 @@
+# Namespaces must carry the primary-UDN label at creation time (cannot be added later).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tenant-a
+  labels:
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tenant-b
+  labels:
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: UserDefinedNetwork
+metadata:
+  name: udn
+  namespace: tenant-a
+spec:
+  topology: Layer3
+  layer3:
+    role: Primary
+    subnets:
+    - cidr: 10.200.0.0/16
+      hostSubnet: 24
+---
+apiVersion: k8s.ovn.org/v1
+kind: UserDefinedNetwork
+metadata:
+  name: udn
+  namespace: tenant-b
+spec:
+  topology: Layer3
+  layer3:
+    role: Primary
+    subnets:
+    - cidr: 10.201.0.0/16
+      hostSubnet: 24

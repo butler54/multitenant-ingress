@@ -1,0 +1,58 @@
+{{- range $tenant := list "a" "b" }}
+{{- $app := printf "app-%s" $tenant }}
+{{- $np := index (dict "a" 30080 "b" 30081) $tenant }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $app }}
+  namespace: tenant-{{ $tenant }}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: {{ $app }}}
+  template:
+    metadata:
+      labels: {app: {{ $app }}}
+    spec:
+      # required anti-affinity: app occupies exactly 2 of 5 nodes (deterministic P1.5 gate)
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels: {app: {{ $app }}}
+      containers:
+      - name: httpd
+        image: registry.access.redhat.com/ubi9/httpd-24:latest
+        ports: [{containerPort: 8080}]
+        readinessProbe:
+          httpGet: {path: /, port: 8080}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $app }}
+  namespace: tenant-{{ $tenant }}
+spec:
+  type: NodePort
+  externalTrafficPolicy: Cluster   # ETP=Local on manual endpoints blackholes non-local nodes
+  selector: {app: {{ $app }}}
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8080
+    nodePort: {{ $np }}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: tools-{{ $tenant }}
+  namespace: tenant-{{ $tenant }}
+  labels: {app: tools-{{ $tenant }}}
+spec:
+  containers:
+  - name: tools
+    image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+    command: ["sleep", "86400"]
+---
+{{- end }}

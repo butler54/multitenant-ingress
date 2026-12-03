@@ -2,3 +2,14 @@ clusterGroup:
   name: prod
   namespaces:
     multitenant-ingress:
+  applications:
+    p1-udn-basics:
+      name: p1-udn-basics
+      namespace: multitenant-ingress
+      path: charts/p1-udn-basics
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 20

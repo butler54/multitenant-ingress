@@ -1,0 +1,4 @@
+apiVersion: v2
+name: p1-udn-basics
+description: P1 probe — two isolated primary-L3 UDN tenants, NodePort gate
+version: 0.1.0
