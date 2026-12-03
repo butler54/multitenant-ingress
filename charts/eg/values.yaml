@@ -52,8 +52,7 @@ deployment:
         - ALL
       privileged: false
       runAsNonRoot: true
-      runAsGroup: 65532
-      runAsUser: 65532
+      # vendored for OpenShift: drop fixed 65532 uid/gid (restricted-v2 SCC)
       seccompProfile:
         type: RuntimeDefault
   ports:
@@ -131,8 +130,8 @@ certgen:
       privileged: false
       readOnlyRootFilesystem: true
       runAsNonRoot: true
-      runAsGroup: 65532
-      runAsUser: 65532
+      # vendored for OpenShift: drop fixed 65532 uid/gid so restricted-v2 SCC
+      # assigns one from the namespace range (fixed uid violates SCC)
       seccompProfile:
         type: RuntimeDefault
   rbac:
