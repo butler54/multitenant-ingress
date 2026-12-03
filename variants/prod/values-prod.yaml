@@ -18,3 +18,13 @@ clusterGroup:
           selfHeal: true
         retry:
           limit: 20
+    p2a-gateway-udn:
+      name: p2a-gateway-udn
+      namespace: multitenant-ingress
+      path: charts/p2a-gateway-udn
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 20

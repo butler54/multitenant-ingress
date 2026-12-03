@@ -1,0 +1,4 @@
+apiVersion: v2
+name: p2a-gateway-udn
+description: P2a probe — RH Gateway API (OSSM3/Istio) inside a primary-UDN tenant (expected fail, evidence capture)
+version: 0.1.0
