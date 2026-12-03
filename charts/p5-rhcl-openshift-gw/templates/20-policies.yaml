@@ -21,9 +21,11 @@ spec:
     authentication:
       friends:
         apiKey:
+          # allNamespaces=true: the operator-generated AuthConfig lives in kuadrant-system
+          # and Authorino only indexes secrets there by default — without this, tenant-ns
+          # API key secrets are invisible ("credential not found").
+          allNamespaces: true
           selector: {matchLabels: {group: friends}}
-          credentials:
-            authorizationHeader: {prefix: APIKEY}
 ---
 apiVersion: kuadrant.io/v1
 kind: RateLimitPolicy
