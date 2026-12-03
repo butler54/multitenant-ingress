@@ -27,6 +27,22 @@ spec:
         ports: [{containerPort: 8080}]
         readinessProbe:
           httpGet: {path: /, port: 8080}
+        volumeMounts:
+        - name: content
+          mountPath: /var/www/html
+      volumes:
+      - name: content
+        configMap:
+          name: {{ $app }}-content
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $app }}-content
+  namespace: tenant-{{ $tenant }}
+data:
+  index.html: |
+    tenant-{{ $tenant }}
 ---
 apiVersion: v1
 kind: Service
