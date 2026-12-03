@@ -2,7 +2,7 @@ global:
   pattern: multitenant-ingress
   singleArgoCD: true
   secretLoader:
-    disabled: false
+    disabled: true
 main:
   variant: prod
   multiSourceConfig:
