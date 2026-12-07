@@ -98,3 +98,13 @@ clusterGroup:
           selfHeal: true
         retry:
           limit: 20
+    p7c-ppe-policy:
+      name: p7c-ppe-policy
+      namespace: multitenant-ingress
+      path: charts/p7c-ppe-policy
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 20

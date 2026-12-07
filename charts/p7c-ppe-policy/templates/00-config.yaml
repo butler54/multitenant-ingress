@@ -1,0 +1,82 @@
+# Native praxis.yaml — identical shape to what the gateway-controller renders from a
+# Proxy CR (P7-b), plus the policy filter the controller cannot yet mount documents for.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gw-a2-config
+  namespace: tenant-a
+data:
+  config.yaml: |
+    listeners:
+      - name: http
+        address: "0.0.0.0:8080"
+        filter_chains: [web]
+    filter_chains:
+      - name: web
+        filters:
+          - filter: policy
+            config_path: /etc/praxis/policies/policy.yaml
+          - filter: router
+            routes:
+              - path_prefix: "/"
+                cluster: app-a
+          - filter: load_balancer
+            clusters:
+              - name: app-a
+                endpoints: ["app-a.tenant-a.svc.cluster.local:80"]
+                trusted_private_endpoints: ["app-a.tenant-a.svc.cluster.local"]
+---
+# PPE policy document: api-key identity (SHA-256 key file) + per-user rate limit 5/10s.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gw-a2-policy
+  namespace: tenant-a
+data:
+  policy.yaml: |
+    plugins:
+      - name: api-keys
+        kind: identity/api-key
+        hooks: [identity.resolve]
+        config:
+          credential:
+            kind: header
+            name: X-API-Key
+          provider:
+            kind: file
+            path: /etc/praxis/keys/keys.yaml
+            refresh_secs: 30
+            max_staleness_secs: 300
+          record_map:
+            subject:
+              id: user
+              roles: groups
+      - name: per-user-limits
+        kind: ratelimit/limitador
+        hooks: [ratelimit.post_identity]
+        capabilities: [read_subject]
+        config:
+          namespace: per-user
+          bindings:
+            subject_id: subject.id
+          limits:
+            - max: 5
+              seconds: 10
+              variables: [subject_id]
+    global:
+      authentication: [api-keys]
+      rate_limits: [per-user-limits]
+---
+# API key file: SHA-256 digests only (never plaintext).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gw-a2-api-keys
+  namespace: tenant-a
+stringData:
+  keys.yaml: |
+    keys:
+      - hash: "sha256:ad292b5e44daf72671a7a54dfc2e9b48ec3d051d4ab7bdeca32ab7b4f5f305ad"
+        user: alice
+        groups: [friends]
+        tenant: tenant-a

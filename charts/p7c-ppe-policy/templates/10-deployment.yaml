@@ -1,0 +1,54 @@
+# Raw Deployment workaround (see Chart.yaml). Mirrors the gateway-controller's rendering:
+# praxis --config /etc/praxis/config/config.yaml, config/policy/keys as mounted files,
+# non-root, TCP readiness on the listener port. Pods land on tenant-a's primary UDN.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gw-a2
+  namespace: tenant-a
+spec:
+  replicas: 1   # rate-limit counters are per-replica (local scope) — keep 1 for a clean 5/10s test
+  selector:
+    matchLabels: {app: gw-a2}
+  template:
+    metadata:
+      labels: {app: gw-a2}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: praxis
+        image: ghcr.io/praxis-proxy/praxis:0.8.0
+        command: ["praxis"]
+        args: ["--config", "/etc/praxis/config/config.yaml"]
+        ports: [{name: http, containerPort: 8080}]
+        readinessProbe:
+          tcpSocket: {port: http}
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+        - {name: config, mountPath: /etc/praxis/config, readOnly: true}
+        - {name: policy, mountPath: /etc/praxis/policies, readOnly: true}
+        - {name: keys, mountPath: /etc/praxis/keys, readOnly: true}
+      volumes:
+      - name: config
+        configMap: {name: gw-a2-config}
+      - name: policy
+        configMap: {name: gw-a2-policy}
+      - name: keys
+        secret: {secretName: gw-a2-api-keys, defaultMode: 420}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gw-a2
+  namespace: tenant-a
+spec:
+  type: LoadBalancer
+  selector: {app: gw-a2}
+  ports:
+  - {name: http, port: 8080, targetPort: http}

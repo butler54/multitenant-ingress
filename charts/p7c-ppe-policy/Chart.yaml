@@ -1,0 +1,4 @@
+apiVersion: v2
+name: p7c-ppe-policy
+description: P7-c probe — PPE policy enforcement (api-key identity + per-user rate limit) on an in-UDN Praxis gateway. Raw Deployment workaround: the gateway-controller does not yet publish Policy documents to the runtime (upstream gap); P7-b proved the CR-driven path.
+version: 0.1.0
