@@ -88,3 +88,13 @@ clusterGroup:
           selfHeal: true
         retry:
           limit: 20
+    p7b-in-tenant-proxy:
+      name: p7b-in-tenant-proxy
+      namespace: multitenant-ingress
+      path: charts/p7b-in-tenant-proxy
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 20
