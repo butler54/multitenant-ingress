@@ -16,6 +16,11 @@ data:
         filters:
           - filter: policy
             config_path: /etc/praxis/policies/policy.yaml
+          - filter: rate_limit
+            mode: global
+            scope: local
+            rate: 0.5        # 5 requests per 10s
+            burst: 5
           - filter: router
             routes:
               - path_prefix: "/"
@@ -51,21 +56,12 @@ data:
             subject:
               id: user
               roles: groups
-      - name: per-user-limits
-        kind: ratelimit/limitador
-        hooks: [ratelimit.post_identity]
-        capabilities: [read_subject]
-        config:
-          namespace: per-user
-          bindings:
-            subject_id: subject.id
-          limits:
-            - max: 5
-              seconds: 10
-              variables: [subject_id]
+    # NOTE: ratelimit/limitador plugin removed — the published praxis:0.8.0 image is
+    # built with panic=abort and refuses that plugin kind ("Limitador panics on a
+    # condition evaluation error"). Rate limiting uses the native rate_limit filter
+    # instead; per-user (post-identity) PPE rate limits need a panic=unwind build.
     global:
       authentication: [api-keys]
-      rate_limits: [per-user-limits]
 ---
 # API key file: SHA-256 digests only (never plaintext).
 apiVersion: v1
