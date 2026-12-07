@@ -77,3 +77,14 @@ clusterGroup:
           selfHeal: true
         retry:
           limit: 20
+    p7-gateway-controller:
+      name: p7-gateway-controller
+      namespace: multitenant-ingress
+      path: charts/p7-gateway-controller
+      kustomize: true
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 20

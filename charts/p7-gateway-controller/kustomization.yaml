@@ -1,0 +1,10 @@
+# Vendored from github.com/praxis-proxy/gateway-controller @ 8be7543 (config/{crd,rbac,manager}).
+# Image pinned to the org-published build of that exact commit.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gateway-controller-system
+namePrefix: gateway-controller-
+resources:
+  - crd
+  - rbac
+  - manager
