@@ -173,14 +173,52 @@ proxy memory override (wasm OOM preemption) via infrastructure.parametersRef, HT
 - Burst ×8 → **200×5 then 429×3** (RateLimitPolicy 5/10s enforced exactly)
 - Wrong key → 401
 
-**Verdict:** the complete Red Hat supported stack is proven:
-`client → NLB → OpenShift Gateway API (openshift-default) → RHCL AuthPolicy/RateLimitPolicy
-(Authorino/Limitador) → bridge Service+Endpoints (nodeIP:NodePort) → tenant-a primary-UDN pods`.
-This satisfies the core objective AND the optional requirement (auth/rate-limiting from shared
-RHCL components) with zero custom code.
+## Iterations 11–14 — P7: Praxis probe ladder — **P7-a/b/c ALL PASS**
 
-**Remaining:** P4 (tenant-b full stack — template what exists), P6 (overlapping-IPv4 tenant-c),
-optional 2d-iii (upstream Kuadrant+EG comparison), Phase 3 outcomes document.
+**P7-a (controller install):** vendored gateway-controller kustomize config at the org-published
+image `ghcr.io/praxis-proxy/gateway-controller:sha-8be7543` (commit investigated). Synced/
+Healthy, 4 CRDs (proxies/policies.praxis.io + aigateways/tenants.aigateway.praxis.io), manager
+pod Running with zero SCC friction (deployment sets no runAsUser → SCC assigns). Custom image
+build was unnecessary (org publishes controller images; ghcr package visibility changes need
+repo linkage — noted).
+
+**P7-b (the decisive test) — PASS:** `Proxy` CR in tenant-a (UDN namespace), service
+LoadBalancer, inline filters (router → load_balancer with Service-DNS endpoint
+`app-a.tenant-a.svc.cluster.local:80` + `trusted_private_endpoints`). Results:
+- Proxy status: Accepted/ResolvedRefs/Programmed/Ready all True.
+- **Gateway pods carry primary UDN IPs (10.200.1.3, 10.200.0.4)** — the property no
+  Envoy/Istio gateway could achieve (P2a), with no bridge (P2b/P5).
+- External curl via the tenant's own NLB → **200 "tenant-a"**. Config arrives as a mounted
+  ConfigMap with hot-reload (runtime log: file watcher on config + referenced documents).
+- Operational notes: `oc get proxy` collides with OCP's `proxies.config.openshift.io` — use
+  `proxies.praxis.io`; session required re-login (kubeconfig drift) and HTTPS git push
+  (SSH hardware card refused); `.tmpchart` accidentally committed then cleaned.
+
+**P7-c (PPE policies in-tenant) — PASS, with two upstream findings:**
+- **Finding 1 (controller gap):** the gateway-controller still cannot publish `Policy`
+  documents to the runtime — PolicyDocuments are collected but never mounted (verified in
+  code at HEAD 85ce35e; file-mounting for inline filters landed in #137 but the policy path
+  is open). Workaround: raw Deployment mirroring the controller's rendering exactly
+  (praxis --config, mounted config/policy/keys, non-root, TCP readiness).
+- **Finding 2 (image build profile):** the published `praxis:0.8.0` image is built with
+  `panic=abort` and refuses the `ratelimit/limitador` PPE plugin kind ("Limitador panics on
+  a condition evaluation error"). Rate limiting used the native `rate_limit` filter instead
+  (also: the `scope` field in the filter docs does not exist in 0.8.0).
+- Measured ladder through the tenant's own NLB: no key → **401**; valid X-API-Key →
+  **200 "tenant-a"**; wrong key → **401**; burst ×8 → **5×200 + 3×429** (0.5 rate / 5 burst).
+  PPE initialized cleanly (identity/api-key from a SHA-256-digest key file mounted as a
+  Secret).
+
+**Verdict:** the ORIGINAL hypothesis now works end-to-end and entirely in-tenant:
+`client → tenant's own NLB → Praxis gateway ON the primary UDN → PPE auth + rate limit →
+Service DNS → in-UDN ClusterIP → app pods`. No bridge, no istiod, no Authorino/Limitador,
+no Kuadrant/RHCL, no Gateway API (native praxis.io CRDs), zero custom code. Pre-product
+caveats apply (controller policy-mount gap, panic=abort image profile, local-only rate
+counters, v0.x API churn).
+
+**Remaining:** P7-d (tenant-b + overlapping-CIDR tenant-c + host routing via `routes[].host`
+— templating of proven pieces), P7-e synthesis + Phase 3 outcomes document.
+
 
 
 
