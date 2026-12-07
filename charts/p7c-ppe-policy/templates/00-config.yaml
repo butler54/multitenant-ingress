@@ -18,7 +18,6 @@ data:
             config_path: /etc/praxis/policies/policy.yaml
           - filter: rate_limit
             mode: global
-            scope: local
             rate: 0.5        # 5 requests per 10s
             burst: 5
           - filter: router
