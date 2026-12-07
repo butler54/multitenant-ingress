@@ -1,0 +1,36 @@
+# The decisive P7 test: a Praxis data plane inside tenant-a's primary-UDN namespace.
+# No xDS, no istiod, no bridge: config arrives via ConfigMap; the backend is reached
+# by Service DNS (in-UDN ClusterIP), which requires opting the hostname into
+# trusted_private_endpoints (RFC1918 fail-closed).
+apiVersion: praxis.io/v1alpha1
+kind: Proxy
+metadata:
+  name: gw-a
+  namespace: tenant-a
+spec:
+  image: ghcr.io/praxis-proxy/praxis:0.8.0
+  replicas: 2
+  service:
+    type: LoadBalancer
+  filterChains:
+    - name: web
+      filters:
+        - name: route
+          inlineFilter:
+            type: router
+            config:
+              routes:
+                - path_prefix: "/"
+                  cluster: app-a
+        - name: balance
+          inlineFilter:
+            type: load_balancer
+            config:
+              clusters:
+                - name: app-a
+                  endpoints: ["app-a.tenant-a.svc.cluster.local:80"]
+                  trusted_private_endpoints: ["app-a.tenant-a.svc.cluster.local"]
+  listeners:
+    - name: http
+      port: 8080
+      filterChains: [web]

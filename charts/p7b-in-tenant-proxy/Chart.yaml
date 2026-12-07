@@ -1,0 +1,4 @@
+apiVersion: v2
+name: p7b-in-tenant-proxy
+description: P7-b probe — Praxis Proxy deployed INSIDE tenant-a's primary UDN, own NLB, routing to the in-UDN app Service by DNS
+version: 0.1.0
