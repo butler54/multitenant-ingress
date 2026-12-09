@@ -108,3 +108,13 @@ clusterGroup:
           selfHeal: true
         retry:
           limit: 20
+    praxis-tenants:
+      name: praxis-tenants
+      namespace: multitenant-ingress
+      path: charts/praxis-tenants
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 20

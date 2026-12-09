@@ -1,0 +1,5 @@
+apiVersion: v2
+name: praxis-tenants
+description: One Praxis Proxy CR per tenant namespace - L7 path/host routing (optional TLS) and SNI passthrough. Requires praxis.io CRDs (charts/p7-gateway-controller).
+type: application
+version: 0.1.0

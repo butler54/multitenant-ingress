@@ -1,0 +1,77 @@
+{{- range $i, $t := .Values.tenants }}
+{{- $ns := $t.namespace }}
+{{- if $t.createFixture }}
+# Fixture: namespace with primary-UDN label, primary L3 UDN, demo app.
+# Default CIDR 10.(200+index).0.0/16; set fixtureCidr to override (e.g. overlap tests).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: UserDefinedNetwork
+metadata:
+  name: udn
+  namespace: {{ $ns }}
+spec:
+  topology: Layer3
+  layer3:
+    role: Primary
+    subnets:
+    - cidr: {{ $t.fixtureCidr | default (printf "10.%d.0.0/16" (add 200 $i)) }}
+      hostSubnet: 24
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-{{ $ns }}
+  namespace: {{ $ns }}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: app-{{ $ns }}}
+  template:
+    metadata:
+      labels: {app: app-{{ $ns }}}
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels: {app: app-{{ $ns }}}
+      containers:
+      - name: httpd
+        image: registry.access.redhat.com/ubi9/httpd-24:latest
+        ports: [{containerPort: 8080}]
+        readinessProbe:
+          httpGet: {path: /, port: 8080}
+        volumeMounts:
+        - {name: content, mountPath: /var/www/html}
+      volumes:
+      - name: content
+        configMap:
+          name: app-{{ $ns }}-content
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-{{ $ns }}-content
+  namespace: {{ $ns }}
+data:
+  index.html: |
+    {{ $ns }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-{{ $ns }}
+  namespace: {{ $ns }}
+spec:
+  selector: {app: app-{{ $ns }}}
+  ports: [{name: http, port: 80, targetPort: 8080}]
+---
+{{- end }}
+{{- end }}

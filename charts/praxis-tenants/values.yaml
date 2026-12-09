@@ -1,0 +1,35 @@
+# One Proxy CR is rendered per entry in .tenants. The gateway-controller (prerequisite)
+# owns everything below the CR: Deployment, Service, ConfigMap, TLS mounts, hot reload.
+tenants:
+  - namespace: tenant-a            # existing P1 tenant (primary L3 UDN 10.200.0.0/16)
+    http:
+      port: 8443
+      hostname: app-a.example.com  # host-based routing
+      pathPrefix: "/"
+      backend: app-a.tenant-a.svc.cluster.local:80
+      tlsSecret: tenant-a-tls      # TLS termination; must pre-exist in the namespace.
+                                   # Test cert one-liner:
+                                   # openssl req -x509 -newkey rsa:2048 -keyout k.pem -out c.pem -days 3650 -nodes \
+                                   #   -subj "/CN=app-a.example.com" -addext "subjectAltName=DNS:*.example.com" \
+                                   # && oc -n tenant-a create secret tls tenant-a-tls --cert=c.pem --key=k.pem
+    sni:                           # SNI passthrough (TCP, no termination)
+      port: 9443
+      routes:
+        - serverNames: ["sni-a.example.com"]
+          upstream: app-a.tenant-a.svc.cluster.local:80
+  - namespace: tenant-b            # existing P1 tenant (10.201.0.0/16)
+    http:
+      port: 8080
+      pathPrefix: "/"              # no hostname: any host
+      backend: app-b.tenant-b.svc.cluster.local:80
+  - namespace: tenant-c            # NEW: created by this chart, CIDR OVERLAPS tenant-a
+    createFixture: true
+    fixtureCidr: 10.200.0.0/16
+    http:
+      port: 8080
+      pathPrefix: "/"
+      backend: app-c.tenant-c.svc.cluster.local:80
+
+image: ghcr.io/praxis-proxy/praxis:0.8.0
+replicas: 1
+serviceType: LoadBalancer

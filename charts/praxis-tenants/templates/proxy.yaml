@@ -1,0 +1,80 @@
+{{- range $t := .Values.tenants }}
+{{- $ns := $t.namespace }}
+{{- $http := $t.http | default dict }}
+{{- $sni := $t.sni | default dict }}
+{{- $backendHost := $http.backend | default "" | splitList ":" | first }}
+{{- if or $http $sni }}
+apiVersion: praxis.io/v1alpha1
+kind: Proxy
+metadata:
+  name: gw
+  namespace: {{ $ns }}
+spec:
+  image: {{ $.Values.image }}
+  replicas: {{ $.Values.replicas }}
+  service:
+    type: {{ $.Values.serviceType }}
+  {{- if $sni }}
+  # TCP chains have no per-cluster trusted_private_endpoints (HTTP only), so
+  # in-cluster SNI upstreams need the proxy-wide private-endpoint opt-in.
+  insecureOptions:
+    allowPrivateEndpoints: true
+  {{- end }}
+  filterChains:
+    {{- if $http }}
+    - name: http
+      filters:
+        - name: route
+          inlineFilter:
+            type: router
+            config:
+              routes:
+                - path_prefix: {{ $http.pathPrefix | default "/" }}
+                  {{- if $http.hostname }}
+                  host: {{ $http.hostname }}
+                  {{- end }}
+                  cluster: backend
+        - name: balance
+          inlineFilter:
+            type: load_balancer
+            config:
+              clusters:
+                - name: backend
+                  endpoints: ["{{ $http.backend }}"]
+                  trusted_private_endpoints: ["{{ $backendHost }}"]
+    {{- end }}
+    {{- if $sni }}
+    - name: sni
+      filters:
+        - name: sni
+          inlineFilter:
+            type: sni_router
+            config:
+              routes:
+                {{- range $r := $sni.routes }}
+                - serverNames: {{ $r.serverNames | toJson }}
+                  upstream: "{{ $r.upstream }}"
+                {{- end }}
+              {{- if $sni.defaultUpstream }}
+              default_upstream: "{{ $sni.defaultUpstream }}"
+              {{- end }}
+    {{- end }}
+  listeners:
+    {{- if $http }}
+    - name: http
+      port: {{ $http.port | default 8080 }}
+      {{- if $http.tlsSecret }}
+      tls:
+        certificateRef:
+          name: {{ $http.tlsSecret }}
+      {{- end }}
+      filterChains: [http]
+    {{- end }}
+    {{- if $sni }}
+    - name: sni
+      port: {{ $sni.port | default 9443 }}
+      filterChains: [sni]
+    {{- end }}
+---
+{{- end }}
+{{- end }}
